@@ -87,6 +87,6 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live anchors set aside)\n` +
-    `token radar: model ${radar.model_version}, global peer multiple ${radar.global_multiple}x, top row ${board[0]?.slug} at $${board[0]?.implied_value_usd}\n` +
+    `token radar: model ${radar.model_version}, value peers ${radar.validation.value_peers}, odds pool ${radar.validation.odds_pool}, top row ${board[0]?.slug} at $${board[0]?.implied_value_usd}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
