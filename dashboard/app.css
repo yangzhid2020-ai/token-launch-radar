@@ -59,3 +59,26 @@ tbody tr.sel{background:var(--panel2);box-shadow:inset 3px 0 0 var(--accent)}
 .evidence .stats{margin:10px 0 8px}
 .foot{color:var(--muted);font-size:12.5px;margin-top:18px}
 @media (max-width:760px){ th:nth-child(4),td:nth-child(4),th:nth-child(7),td:nth-child(7){display:none} main{padding:16px 10px 32px} }
+
+/* v4 decision layer: actionable strip, inline-SVG charts, farm badge, sensitivity table. */
+.actionable{background:linear-gradient(135deg,var(--panel2),var(--panel));border:1px solid var(--accent);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.actionable h2{font-size:14px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.1em;color:var(--accent)}
+.actionable .stats{margin:0 0 8px}
+.actionable .stat{background:var(--ink);border-color:var(--line)}
+.actionable p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
+.actionable p b{color:var(--text)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0 0 20px}
+.charts figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.charts figcaption{font-size:12.5px;color:var(--muted);margin:0 0 8px}
+.charts svg{width:100%;height:auto;display:block}
+.charts .grid{stroke:var(--line);stroke-width:1}
+.charts .ax{fill:var(--muted);font-size:11px;font-family:var(--mono)}
+.charts .lbl{fill:var(--text);font-size:11.5px;font-weight:600;font-family:var(--sans)}
+.charts .pt-pos{fill:var(--accent);fill-opacity:.85}
+.charts .pt-neg{fill:var(--down);fill-opacity:.45}
+.charts .bar{fill:#3b82c4}
+.charts .bar-pos{fill:var(--accent)}
+.tag.farm{background:var(--accent)}
+table.sens{margin:0 0 6px}
+table.sens td,table.sens th{cursor:default}
+@media (max-width:900px){ .charts{grid-template-columns:1fr} }

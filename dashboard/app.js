@@ -8,7 +8,7 @@
   var D = window.RADAR;
   if (!D) return;
   var app = document.getElementById('board');
-  var state = { q: '', category: 'all', chain: 'all', watchOnly: false, tab: 'board', sort: 'rank', dir: 1, selected: null };
+  var state = { q: '', category: 'all', chain: 'all', watchOnly: false, farmOnly: false, tab: 'board', sort: 'rank', dir: 1, selected: null };
 
   function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function usd(n) {
@@ -32,6 +32,7 @@
     var q = state.q.trim().toLowerCase();
     return D.rows.filter(function (r) {
       if (state.watchOnly && !r.watchlist) return false;
+      if (state.farmOnly && !(r.farm_net_per_hour_usd > 0)) return false;
       if (state.category !== 'all' && r.category !== state.category) return false;
       if (state.chain !== 'all' && r.chains.indexOf(state.chain) < 0) return false;
       if (q && (r.name + ' ' + r.slug + ' ' + (r.category || '')).toLowerCase().indexOf(q) < 0) return false;
@@ -52,10 +53,74 @@
     return rows.slice().sort(function (a, b) { var x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : (a.rank - b.rank)) * dir; });
   }
 
+  function median(xs) { var s = xs.slice().sort(function (a, b) { return a - b; }); var m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+
+  // Decision layer: what can be acted on now, computed live from the same rows the board ranks.
+  function actionable() {
+    var pos = D.rows.filter(function (r) { return r.farm_net_per_hour_usd > 0; });
+    var best = D.rows.slice().sort(function (a, b) { return b.farm_net_per_hour_usd - a.farm_net_per_hour_usd; })[0];
+    var top10 = D.rows.slice(0, 10), top20 = D.rows.slice(0, 20);
+    var watchTop = top20.filter(function (r) { return r.watchlist; }).length;
+    return '<section class="actionable"><h2>Actionable now</h2><div class="stats">' +
+      '<div class="stat"><div class="k">Farm-positive rows</div><div class="v">' + pos.length + ' / ' + D.board_size + '</div><div class="note">net $/h above gas + 4%/yr hurdle</div></div>' +
+      '<div class="stat"><div class="k">Best farm net</div><div class="v">' + perHour(best.farm_net_per_hour_usd) + '</div><div class="note">' + esc(best.name) + ' (rank #' + best.rank + ')</div></div>' +
+      '<div class="stat"><div class="k">Top-10 median expected value</div><div class="v">' + usd(median(top10.map(function (r) { return r.implied_value_usd; }))) + '</div><div class="note">value if launched x token odds</div></div>' +
+      '<div class="stat"><div class="k">Watchlist in Top 20</div><div class="v">' + watchTop + ' / 20</div><div class="note">of ' + D.watchlist_size + ' watchlist protocols</div></div>' +
+      '</div><p>Most top-ranked protocols are <b>not</b> worth farming today: their expected value is large but the pro-rata farm net is negative once gas and the hurdle are charged. The ' + pos.length + ' farm-positive rows are the actionable set — tick <b>Farm-positive only</b> below to see just those, each with its own plan and economics.</p></section>';
+  }
+
+  function scatter() {
+    var W = 620, H = 360, L = 64, R = 16, T = 18, B = 44;
+    var vals = D.rows.map(function (r) { return Math.log10(r.value_if_launched_usd); });
+    var lo = Math.floor(Math.min.apply(null, vals)), hi = Math.ceil(Math.max.apply(null, vals));
+    var X = function (o) { return L + o * (W - L - R); };
+    var Y = function (v) { return T + (hi - Math.log10(v)) / (hi - lo) * (H - T - B); };
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Scatter: token odds against value if launched">';
+    for (var g = lo; g <= hi; g++) {
+      var y = Y(Math.pow(10, g));
+      s += '<line x1="' + L + '" y1="' + y.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y.toFixed(1) + '" class="grid"/>' +
+        '<text x="' + (L - 6) + '" y="' + (y + 4).toFixed(1) + '" class="ax" text-anchor="end">' + usd(Math.pow(10, g)) + '</text>';
+    }
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (o) {
+      s += '<text x="' + X(o).toFixed(1) + '" y="' + (H - B + 18) + '" class="ax" text-anchor="middle">' + Math.round(o * 100) + '%</text>';
+    });
+    s += '<text x="' + ((L + W - R) / 2) + '" y="' + (H - 6) + '" class="ax" text-anchor="middle">Token odds</text>' +
+      '<text x="14" y="' + (H / 2) + '" class="ax" text-anchor="middle" transform="rotate(-90 14 ' + (H / 2) + ')">Value if launched (log)</text>';
+    D.rows.forEach(function (r) {
+      var posFarm = r.farm_net_per_hour_usd > 0;
+      s += '<circle cx="' + X(r.token_odds).toFixed(1) + '" cy="' + Y(r.value_if_launched_usd).toFixed(1) + '" r="' + (r.rank <= 5 ? 5 : 3) + '" class="' + (posFarm ? 'pt-pos' : 'pt-neg') + '"><title>' + esc(r.name) + ' #' + r.rank + '</title></circle>';
+    });
+    D.rows.slice(0, 5).forEach(function (r, i) {
+      var x = X(r.token_odds), y = Y(r.value_if_launched_usd);
+      var dy = [-10, 16, -22, 28, -34][i];
+      s += '<text x="' + Math.min(x + 8, W - 170).toFixed(1) + '" y="' + (y + dy).toFixed(1) + '" class="lbl">#' + r.rank + ' ' + esc(r.name) + '</text>';
+    });
+    return s + '</svg>';
+  }
+
+  function bars() {
+    var top = D.rows.slice(0, 15), W = 620, rowH = 22, H = top.length * rowH + 34, L = 190, R = 74;
+    var max = top[0].implied_value_usd;
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Top 15 expected value bars">';
+    top.forEach(function (r, i) {
+      var y = 8 + i * rowH, w = Math.max(2, r.implied_value_usd / max * (W - L - R));
+      s += '<text x="' + (L - 8) + '" y="' + (y + 13) + '" class="ax" text-anchor="end">#' + r.rank + ' ' + esc(r.name) + '</text>' +
+        '<rect x="' + L + '" y="' + y + '" width="' + w.toFixed(1) + '" height="15" rx="3" class="' + (r.farm_net_per_hour_usd > 0 ? 'bar-pos' : 'bar') + '"/>' +
+        '<text x="' + (L + w + 6).toFixed(1) + '" y="' + (y + 13) + '" class="ax">' + usd(r.implied_value_usd) + '</text>';
+    });
+    return s + '<text x="' + L + '" y="' + (H - 4) + '" class="ax">Teal bar = farm-positive</text></svg>';
+  }
+
+  function charts() {
+    return '<section class="charts"><figure><figcaption>Token odds vs value if launched — every board row; teal dots clear the farm hurdle, red do not</figcaption>' + scatter() + '</figure>' +
+      '<figure><figcaption>Top 15 by expected value</figcaption>' + bars() + '</figure></section>';
+  }
+
   function header() {
     var v = D.validation, a = D.accounted;
     return '<h1>Token Launch Radar<span class="dot">.</span></h1>' +
       '<p class="sub"><b>' + D.board_size + ' pre-token protocols</b> ranked by <b>expected value = value if launched x token odds</b> &middot; snapshot ' + esc(D.as_of) + ' &middot; model <b>' + esc(D.model_version) + '</b> &middot; a protocol is listed when its DefiLlama record carries no token; the record is not proof it has none.</p>' +
+      actionable() + charts() +
       '<section class="method evidence"><h2>Held-out evidence (recomputed by the program on every run)</h2>' +
       '<div class="stats">' +
       '<div class="stat"><div class="k">Value curve CV error</div><div class="v">' + v.value_cv_median_log10_err.toFixed(3) + '</div><div class="note">median |log10 err|, ' + v.value_peers + ' peers, 5-fold</div></div>' +
@@ -79,6 +144,7 @@
         '<select id="cat"><option value="all">All categories</option>' + co + '</select>' +
         '<select id="chain"><option value="all">All chains</option>' + ch + '</select>' +
         '<label><input type="checkbox" id="watch"' + (state.watchOnly ? ' checked' : '') + '> Watchlist only</label>' +
+        '<label><input type="checkbox" id="farmpos"' + (state.farmOnly ? ' checked' : '') + '> Farm-positive only</label>' +
         '</div>' : '');
   }
 
@@ -88,7 +154,7 @@
       .map(function (h) { return '<th data-sort="' + h[0] + '">' + h[1] + (state.sort === h[0] ? (state.dir === 1 ? ' &#9650;' : ' &#9660;') : '') + '</th>'; }).join('');
     var body = rows.map(function (r) {
       return '<tr data-slug="' + esc(r.slug) + '"' + (state.selected === r.slug ? ' class="sel"' : '') + '><td>' + r.rank + ' <span class="cat">(' + r.rank_lo + '&ndash;' + r.rank_hi + ')</span></td>' +
-        '<td class="name">' + esc(r.name) + (r.watchlist ? '<span class="tag">watchlist</span>' : '') + '<br><span class="cat">' + esc(r.category || 'Uncategorised') + ' &middot; ' + esc(r.chains.slice(0, 3).join(', ') || 'no chain listed') + ' &middot; ' + age(r.age_days) + ' token-free</span></td>' +
+        '<td class="name">' + esc(r.name) + (r.watchlist ? '<span class="tag">watchlist</span>' : '') + (r.farm_net_per_hour_usd > 0 ? '<span class="tag farm">farm +</span>' : '') + '<br><span class="cat">' + esc(r.category || 'Uncategorised') + ' &middot; ' + esc(r.chains.slice(0, 3).join(', ') || 'no chain listed') + ' &middot; ' + age(r.age_days) + ' token-free</span></td>' +
         '<td>' + usd(r.tvl_usd) + '</td><td>' + odds(r.token_odds) + '</td><td>' + usd(r.value_if_launched_usd) + '</td>' +
         '<td><b>' + usd(r.implied_value_usd) + '</b></td>' +
         '<td class="' + (r.farm_net_per_hour_usd >= 0 ? 'up' : 'down') + '">' + perHour(r.farm_net_per_hour_usd) + '</td></tr>';
@@ -105,6 +171,19 @@
     }).join('');
     return '<p class="count">These protocols already trade a token, so the board never ranks them: they are the evidence the size curve is fitted and held-out tested on (' + D.validation.value_peers + ' peers with a usable market cap).</p>' +
       '<table><thead><tr><th>Protocol</th><th>TVL</th><th>Market cap</th><th>Multiple</th><th>7d</th></tr></thead><tbody>' + body + '</tbody></table>';
+  }
+
+  // Sensitivity: expected value if the odds are 10 points off or the launch value halves/doubles.
+  function sensitivity(r) {
+    var clamp = function (o) { return Math.min(0.99, Math.max(0.01, o)); };
+    var cell = function (o, mult) { return '<td>' + usd(r.value_if_launched_usd * mult * clamp(o)) + '</td>'; };
+    var row = function (label, o) {
+      return '<tr><td class="name">' + label + ' (' + odds(clamp(o)) + ')</td>' + cell(o, 0.5) + cell(o, 1) + cell(o, 2) + '</tr>';
+    };
+    return '<h3>Sensitivity — expected value if the model is off</h3>' +
+      '<table class="sens"><thead><tr><th>Token odds</th><th>Value x0.5</th><th>Value as modelled</th><th>Value x2</th></tr></thead><tbody>' +
+      row('Odds -10pp', r.token_odds - 0.10) + row('Odds as modelled', r.token_odds) + row('Odds +10pp', r.token_odds + 0.10) +
+      '</tbody></table><p class="count">Read across for launch-value error, down for odds error; the centre cell is the board number. Even the worst cell keeps the ranking question honest: is this row still worth attention if both inputs are wrong against it?</p>';
   }
 
   function detail() {
@@ -125,6 +204,7 @@
       '<div class="factor"><div class="k">Farm net (pro-rata)</div><div class="v">' + perHour(r.farm_net_per_hour_usd) + '</div></div>' +
       '</div>' +
       '<p class="formula">' + usd(r.value_if_launched_usd) + ' if launched x ' + odds(r.token_odds) + ' odds = ' + usd(r.implied_value_usd) + ' expected &middot; farm: $' + r.farm_capital_usd + ' capital, expected net ' + usd(r.farm_expected_net_usd) + ' after gas and the 4%/yr hurdle</p>' +
+      sensitivity(r) +
       '<h3>Farm plan</h3><ol>' + steps + '</ol></section>';
   }
 
@@ -144,6 +224,8 @@
     if (chain) chain.addEventListener('change', function () { state.chain = chain.value; render(); });
     var watch = document.getElementById('watch');
     if (watch) watch.addEventListener('change', function () { state.watchOnly = watch.checked; render(); });
+    var farmpos = document.getElementById('farmpos');
+    if (farmpos) farmpos.addEventListener('change', function () { state.farmOnly = farmpos.checked; render(); });
     Array.prototype.forEach.call(app.querySelectorAll('.tab'), function (t) {
       t.addEventListener('click', function () { state.tab = t.getAttribute('data-tab'); render(); });
     });
