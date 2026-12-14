@@ -55,14 +55,35 @@ one run takes about five seconds.
 Writes `out/board.json`, `out/data.js`, `out/dashboard/`, `out/screenshots/` and
 `out/dossier.json`. The program is deterministic: two runs write identical bytes.
 
+## What v4 adds (decision layer; model unchanged)
+
+The model, its validation numbers and the ranking are exactly v3's — v4 changes only how the
+board is read, because the honest answer the numbers give is easy to misread: the top-ranked
+rows mostly carry a **negative** farm net, and a wall of red reads as "nothing here is useful".
+That is the wrong conclusion, so v4 leads with the decision instead:
+
+- **Actionable now strip** at the top, computed live from the board rows: how many of the 200
+  rows clear the farm hurdle (65), the best farm net and whose it is ($18.91/h, Katana DEX),
+  the Top-10 median expected value ($20.1M), and watchlist seats in the Top 20 (17/20).
+- **Two inline-SVG charts** (no library, no network): token odds against value if launched on
+  a log scale, every row a dot coloured by whether it clears the farm hurdle, Top 5 labelled;
+  and the Top 15 expected values as bars. The scatter is the model's whole argument in one
+  picture — value and odds are separate axes, and expected value is their product.
+- **Farm-positive badge and filter**: rows whose net $/h beats gas plus the hurdle carry a
+  green `farm +` tag, and one checkbox reduces the board to just those 65 actionable rows.
+- **Sensitivity table in every detail view**: expected value with odds shifted ±10 points and
+  launch value halved/doubled, computed from that row's own figures, so a reader can see
+  whether a row still deserves attention if both model inputs are wrong against it.
+
 ## The dashboard
 
 A static, offline page (`dashboard/index.html`, `app.css`, `app.js`; it reads `data.js`
-written beside it). The held-out evidence strip leads; the board is sortable and filterable
-by category, chain, watchlist membership and text search; every row opens a detail view with
-the protocol's figures, its model factors, its farm economics and a six-step farm plan with
-costs and times. Each farm plan is generated from the protocol's own record (category, first
-chain, TVL tier, age).
+written beside it). The actionable strip and charts lead, then the held-out evidence; the
+board is sortable and filterable by category, chain, watchlist membership, farm-positive
+status and text search; every row opens a detail view with the protocol's figures, its model
+factors, a sensitivity table, its farm economics and a six-step farm plan with costs and
+times. Each farm plan is generated from the protocol's own record (category, first chain,
+TVL tier, age).
 
 ## Layout
 
